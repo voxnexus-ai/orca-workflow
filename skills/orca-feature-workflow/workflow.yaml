@@ -1,0 +1,338 @@
+# Orca 开发工作流配置，由 workflowctl.ts 和 workflow-flow.ts 解释；不是 Orca 原生 YAML。
+# 一份阶段表管全部流转：每个阶段写它做什么、检查什么、每种结果之后去哪、谁来判断。运行器每次读已发布的最新版本，
+# 在跑的 Run 也照新的走（启动时存的副本只当记录）。条件怎么算（代码变没变、改了哪些文件）写在代码里，这里只写去向。
+schema_version: 3
+name: feature-development
+entry: spec
+# blocked is a pause: workflowctl back (or the runner's redo) goes on from the stage that blocked it.
+terminal_states: [complete, blocked, cancelled]
+
+# 启动时由用户选择，保留环节的职责、质量与交稿要求不变。
+# Run 冻结所选组合；新增现有阶段的组合只需增加配置。
+development_modes:
+  full: {label: 全流程模式, omit_stages: []}
+  standard: {label: 标准模式, omit_stages: [spec_review, plan_review, docs_review]}
+  # 轻量：环节和标准模式一样，这个需求自己的 Spec、Plan 用一页纸的模板，调查不派子代理（documents: light）。
+  light: {label: 轻量模式, omit_stages: [spec_review, plan_review, docs_review], documents: light}
+  # 极速：修 bug、处理线上问题。Spec 和 Plan 写成十来行的问题单和修法（documents: note），由研发自己写并在同一会话里修（owners）；
+  # 选极速就算授权开工，不等用户批准实施（approval: auto），合入前仍要批准；不做真实环境测试；不更新项目文档，建 PR 时写一条更新记录；
+  # 代码审查第一轮两家都审，之后每轮由一家复核修复的部分（code_review.later_rounds）。
+  # documents、owners、approval、code_review 这几项在 Run 启动时连同省略的阶段一起冻结进 Run，之后改这里不影响已启动的 Run。
+  fast:
+    label: 极速模式
+    omit_stages: [spec_review, plan_review, e2e_verify, docs_update, docs_review]
+    documents: note
+    owners: {spec: RD, plan: RD}
+    approval: auto
+    code_review: {later_rounds: one_reviewer}
+
+artifacts:
+  spec: spec.md
+  spec_review: reviews/spec.md
+  issue: delivery/issue.json
+  plan: plan.md
+  plan_review: reviews/plan.md
+  approval: approvals/implementation.json
+  implementation: implementation.md
+  unit_results: verification/unit.json
+  code_review: reviews/code.md
+  e2e_results: verification/e2e.md
+  docs_review: reviews/docs.md
+  pr: delivery/pr.json
+  delivery: delivery/report.md
+  merge_approval: approvals/merge.json
+  change_proposal: change/proposal.md
+  change_approval: approvals/change.json
+
+defaults:
+  # 指定执行程序没额度或单次 Run 强制换执行程序时使用；不改变阶段所属的角色。
+  agent_fallback_models: {claude: opus, codex: sol}
+  # 可在单次 Run 中覆盖；未指定模型时沿用该 Agent 的默认模型。
+  reviewer:
+    min_agents: 1
+    model: null
+    independent_session: true
+    read_only: true
+  # 审查可多轮；不设置会把未通过误判为通过的固定重试次数。
+  unresolved_review: blocked
+  # 审查只在有致命、高、中级问题时打回。Plan 审查只查后续阶段抓不住或抓得很晚的问题。轮数上限：Spec、Plan、文档复审到上限后，作者只改致命／高／中问题，改完不再送审、直接进入下一步；
+  # 代码审查到上限就停下来问用户。单次 Run 可用 resume --review-limit 阶段=轮数 调整。
+  review_limits: {spec_review: 5, plan_review: 3, docs_review: 5, code_review: 20}
+  # 局外 agent 的判断点（用在多个阶段的放这里，只用在一个阶段的写在那个阶段下）：可选答案 → 之后做什么；
+  # default 是没答出、答案不在列表里、或没读全该读的文件时按哪个走。
+  decisions:
+    # 这次改动影响哪些验收标准、哪些文件、文档要不要改：之后的检查按它只看变化的部分。
+    reach: {answers: {narrowed: narrow, all: whole_round}, default: all, must_read: changed_files}
+    # Spec、Plan、文档复审到轮数上限后，作者最后一版是否改好了致命、严重问题。
+    review_limit_resolved: {answers: {resolved: continue, open: ask_user}, default: resolved}
+
+# 每个工作阶段只列在一个 Agent 的 stages 中；provider 是执行程序，model 是这个 Agent 的默认模型。
+# RD 负责实现、代码审查和真实环境测试等共用同一会话的阶段；阶段显示名称仍见 workers.labels。
+# --worker-agent 只覆盖执行程序；审查模型的单次覆盖仍由 --<审查>-review-models 指定。
+agents:
+  # 写系列名就用该系列最新的：Claude 由自己解析，Codex 按 ~/.codex/models_cache.json 解析。
+  # subagents：这个 Agent 在各个阶段把活分出去时交给谁，按阶段名分别写；fallback 是它用不了（没登录、额度用完、模型忙、没交回结果，且还没改文件）时换谁。
+  # 没写的阶段用 Agent 自己的子代理。几个阶段想用同一个，可以改写成一项 subagent: {...} 作为这个 Agent 的默认，再在 subagents 里只写不一样的阶段（这样写会连 RD 的 QA 阶段一起生效）。
+  # 分出去的活仍由这个 Agent 交代、逐个审核并对结果负责。worker 是 Claude 而配置的是 Codex 时，它用 scripts/workflow-subagent.ts 派；
+  # Claude worker 自己的子代理默认跑在这里配置的 Claude 模型上（启动时设 CLAUDE_CODE_SUBAGENT_MODEL，不写进任务说明）。
+  PM:
+    provider: claude
+    model: opus
+    stages: [spec, plan, change_proposal, docs_update]
+    subagents:   # 写文档前的调研
+      spec: {provider: codex, model: sol, fallback: {provider: claude, model: opus}}
+      plan: {provider: codex, model: sol, fallback: {provider: claude, model: opus}}
+      change_proposal: {provider: codex, model: sol, fallback: {provider: claude, model: opus}}
+  DR: {provider: codex, model: astra, stages: [spec_review, plan_review, docs_review]}
+  RD:
+    # auto：Run 启动时按整个任务类型定一次（runner.json 的 rd_agent）：修 bug、改界面、改交互用 codex，其他用 claude；没记录按 claude。
+    # 选 claude 用下面的 model；选 codex 用 defaults.agent_fallback_models.codex。只有 RD 可写 auto。
+    provider: auto
+    model: opus
+    stages: [implement, review_fix, code_review, e2e_verify, test_fix, merge]
+    subagents:
+      implement: {provider: codex, model: luna, fallback: {provider: claude, model: sonnet}}    # 研发：拆出来的开发步骤（含并行工作包）
+      review_fix: {provider: codex, model: luna, fallback: {provider: claude, model: sonnet}}   # 修代码审查查出的问题
+      test_fix: {provider: codex, model: luna, fallback: {provider: claude, model: sonnet}}     # 修 bug、修测试失败
+      # QA（e2e_verify）默认不分活。要让它把补测试、修缺陷这类写的活交出去（真实环境里的验证仍由它自己做），加一行：
+      #   e2e_verify: {provider: codex, model: luna, fallback: {provider: claude, model: sonnet}}
+  Maintainer: {provider: codex, model: sol, stages: [create_pr, report]}
+  Research: {provider: codex, model: sol, stages: [research]}
+  # 技术专家：同一问题修了 3 轮、关键问题仍没解决时，协调者派它在临时代码副本里调研、试改并给出解法（workflow-questions.ts expert-start）。
+  # fallback 是它用不了时换谁；没写 fallback 的角色用 defaults.agent_fallback_models。
+  Expert: {provider: claude, model: fable, stages: [expert], fallback: {provider: codex, model: astra}}
+
+# 终端标题及同一会话复用：角色名 · 需求简称。审查者与写稿者属于不同角色。
+workers:
+  # 只写与 Agent 名不同的阶段标题；未列出的直接用 Agent 名。
+  labels:
+    e2e_verify: QA
+    test_fix: QA
+    code_review: CR
+  # CR、QA 是阶段显示身份；实际归 RD Agent，复用 RD 会话。双模型审查者仍独立。
+  reuse: [PM, DR, RD, Maintainer]
+
+# 每个阶段：
+#   next：结果正常时去哪（可按模式分开写：standard 平常，test_loop 测试循环里）。写代码之后先真机测试、再代码审查。
+#   on：某种结果去哪。写阶段名，或 next；写成一段时表示退回重做：judged_by 谁判断（code 代码、worker 交稿的人、
+#       agent 局外 agent、user 用户），fix 交给哪个阶段改，recheck 改完按顺序重查哪几道（每道只看变化的部分；这两项也可按模式分开写），
+#       then 重查完从哪接着走（after 某阶段之后、from 从某阶段起；不写就是这个阶段之后），mode 之后进入的模式，
+#       mode_until 到哪个阶段时回到平常模式。
+#       重查中途又失败（比如修完单测又挂），重查清单从头再来，接着走的位置不变。
+#   carries：这个阶段的 worker 可以在同一次任务里顺带交哪个后续阶段的产出。两个阶段归同一个 Agent、中间只隔着本模式省略的阶段或运行器自己做的步骤时才生效；
+#       顺带交的产出到了那个阶段按它自己的规则验收，没交或验收不过就照常单独派。
+#   verifies：这道检查验证什么（covers）、能缩到多小（narrow）、和上次通过时没变是否沿用结论（skip_when_unchanged）。
+#   decisions：只在这个阶段用的局外 agent 判断点。
+# 不由某个阶段交稿引起的事（用户报 bug）在最后的 events。
+stages:
+  spec:
+    type: produce
+    skill: gstack/spec
+    output: spec
+    constraints: [document_only, no_issue_creation, no_implementation_dispatch, no_routine_draft_approval]
+    # 中间只隔着被省略的审查和运行器自己建 Issue 时，写 Spec 的同一次任务可以顺带交 Plan。
+    carries: plan
+    next: spec_review
+    on: {needs_user: clarify}
+  spec_review:
+    type: independent_review
+    input: spec
+    output: spec_review
+    reviewer: {min_agents: 1, model: null, read_only: true}
+    on: {pass: issue, revise: spec, needs_user: spec, blocked: blocked}
+  issue:
+    type: linked_issue
+    input: spec
+    output: issue
+    next: plan
+  plan:
+    type: produce
+    input: [spec, issue]
+    output: plan
+    next: plan_review
+    on: {needs_user: clarify}
+  plan_review:
+    type: independent_review
+    input: plan
+    output: plan_review
+    reviewer: {min_agents: 1, model: null, read_only: true}
+    on: {pass: implementation_approval, revise: plan, spec_change: spec, needs_user: plan, blocked: blocked}
+  clarify:
+    type: user_question
+    owner: coordinator
+    # 仅真实需求歧义进入；得到答案后从受影响阶段恢复。
+    resume: affected_stage
+  implementation_approval:
+    type: approval
+    inputs: [spec, spec_review, plan, plan_review]
+    output: approval
+    summary: [functional_changes, technical_changes, validation, risks]
+    channels: [conversation, email, initiator]
+    bind_to: [spec_sha256, plan_sha256]
+    on: {approved: implement, changes_requested: spec, rejected: cancelled, skipped: implement}
+  implement:
+    type: dispatch_dag
+    input: plan
+    output: implementation
+    outputs: [unit_results]
+    parallel_when: [dependencies_satisfied, disjoint_file_ownership, integration_owner_set]
+    # 先在真实环境测通，再审一次代码：测试阶段补的测试和顺手的修复由后面这次审查一并看到。
+    next: e2e_verify
+  code_review:
+    type: code_review_double
+    input: full_current_diff
+    output: code_review
+    exit_when: full_diff_review_has_no_high_severity_findings
+    record_lower_severity_disposition: true
+    verifies: {covers: code}
+    # A review that could not run (both providers unavailable) is redone by the runner, not a verdict.
+    next: docs_update
+    on:
+      # 与主线冲突、或旧报告的单测证据不满足要求：研发改完后先回真机测试，再审改过的地方。
+      main_conflict: {judged_by: code, fix: {standard: implement, test_loop: test_fix}, recheck: [e2e_verify], then: {from: code_review}}
+      # 致命、严重问题：研发修复时验证单测，再审；不回真机测试。
+      high_severity: {judged_by: code, fix: review_fix, recheck: [], then: {from: code_review}}
+      unit_failed_after_review: {judged_by: code, fix: {standard: implement, test_loop: test_fix}, recheck: [e2e_verify], then: {from: code_review}}
+  review_fix:
+    type: repair
+    owner: implementation_owner
+    outputs: [unit_results]
+    next: code_review
+  e2e_verify:
+    type: real_environment_verify
+    input: [spec, plan]
+    output: e2e_results
+    modes: [service, web, device]
+    choose_by: acceptance_criteria
+    checks: [acceptance_coverage, assertion_quality, evidence_version, mock_or_environment_alternatives, real_link_requirements]
+    verifies: {covers: acceptance}
+    # 这个阶段改的代码不单独处理：后面的代码审查会审到。
+    next: code_review
+    on:
+      # 测试循环：修到真机通过，再审一次。
+      fail: {judged_by: worker, fix: test_fix, recheck: [e2e_verify], mode: test_loop, mode_until: docs_update}
+      # 循环外按现有不可用处理继续；循环里仍缺真实环境证据，暂停等协调者。
+      unavailable: {standard: next, test_loop: blocked}
+  test_fix:
+    type: repair
+    owner: implementation_owner
+    outputs: [unit_results]
+    # 修复的同一次任务可以顺带交真机复测的结果。
+    carries: e2e_verify
+    next: e2e_verify
+    on: {substantive_logic_change: next, other_change: next}  # 修复时由研发提供单测证据，然后回真机测试
+  docs_update:
+    type: produce
+    inputs: [spec, implementation]
+    outputs: [functional_spec, project_design, related_docs, changelog]
+    next: docs_review
+    on:
+      # 审查通过之后这个阶段又改了代码。
+      code_changed: &code_changed
+        judged_by: agent
+        answers:
+          ignore: continue                 # 不是这次的工作或不影响行为：记进交付报告
+          review_changes: review_this_change  # 小改动：研发验证单测、只审这处
+          redo: {recheck: [e2e_verify, code_review], then: {from: docs_update}}
+        default: redo
+        must_read: changed_files
+  docs_review:
+    type: independent_review
+    input: [functional_spec, project_design, related_docs, changelog]
+    output: docs_review
+    compare_with: [spec, final_code, e2e_results]
+    verifies: {covers: documents}
+    next: create_pr
+    on:
+      blocked: blocked
+      revise: {judged_by: agent, fix: docs_update, recheck: [docs_review]}
+  create_pr:
+    type: delivery
+    output: pr
+    # 建 PR 的同一次任务顺带交交付报告。
+    carries: report
+    next: report
+    on:
+      # 改了行为时文档可能过时，文档也重做（没变的复审照旧跳过）。
+      code_changed:
+        <<: *code_changed
+        answers:
+          ignore: continue
+          review_changes: review_this_change
+          redo: {recheck: [e2e_verify, code_review, docs_update, docs_review], then: {from: create_pr}}
+    decisions:
+      # PR 里和审查过的版本不一样的文件各是什么；没读到答案的文件按事实判断。
+      shipped_difference:
+        answers: {formatting: accept, not_this_work: accept, omitted: send_back, others_work: ask_user, code: code_changed}
+        default: code
+        must_read: changed_files
+  report:
+    type: notify
+    output: delivery
+    channels: [conversation, email, initiator]
+    next: merge_approval
+  merge_approval:
+    type: approval
+    input: pr
+    output: merge_approval
+    channels: [conversation, email, initiator]
+    bind_to: [pr_url, head_commit]
+    # 有 bug 要修、要改需求：记成对应的事件（见最后的 events），Run 在这里等它被处理。
+    on:
+      workflow_merge_approved: merge
+      manual_merge: complete
+      fix_requested: {event: bug_reported}
+      changes_requested: {event: change_requested}
+      skipped: merge
+      # 等用户批准期间 PR 的 CI 检查已经失败：不等批准，直接进测试循环修，修好后重新请用户批准。
+      ci_failed: {judged_by: code, fix: test_fix, recheck: [e2e_verify], then: {after: e2e_verify}, mode: test_loop, mode_until: docs_update}
+  merge:
+    type: delivery
+    next: complete
+    on:
+      # PR 的 CI 检查失败：当成测试发现的 bug 进测试循环，修好后更新 PR、请用户重新批准合入。
+      ci_failed: {judged_by: code, fix: test_fix, recheck: [e2e_verify], then: {after: e2e_verify}, mode: test_loop, mode_until: docs_update}
+  # 开发开始后的需求变更：先把 Spec、Plan、代码的所有变化点写成变更说明，用户确认一次。
+  # 选“直接开发”回到写代码；选“重新审查”从 Spec 审查重走，审完直接开发，不再请用户批准实施。
+  # 选“不改”回到变更打断的那个阶段（由 workflowctl 按记录恢复）。
+  change_proposal:
+    type: produce
+    output: change_proposal
+    next: change_approval
+  change_approval:
+    type: approval
+    input: change_proposal
+    output: change_approval
+    channels: [conversation, email, initiator]
+    bind_to: [change_proposal_sha256, spec_draft_sha256, plan_draft_sha256]
+    # back：回到这次变更打断的那个阶段。
+    on: {change_develop: implement, change_rereview: spec_review, change_rejected: back, skipped: implement}
+    decisions:
+      # 用户提的需求变更算不算小改动：小改动按用户原话直接开发，不再请用户确认。
+      small_change: {answers: {small: develop_without_asking, not_small: ask_user}, default: not_small}
+
+# 不由某个阶段交稿引起的事：用户在对话或邮件里提的。accepted_at 是在哪些阶段能提（可按模式分开写）；
+# 提了之后，运行器等手上的 worker 交稿再处理。
+events:
+  # 用户报的 bug（workflowctl bug、合入批准 fix_requested）：进测试循环。
+  bug_reported: &test_loop_event
+    judged_by: user
+    accepted_at: [code_review, review_fix, e2e_verify, test_fix, docs_update, docs_review, create_pr, report, merge_approval]
+    fix: test_fix
+    recheck: [e2e_verify]
+    then: {after: e2e_verify}
+    mode: test_loop
+    mode_until: docs_update
+  # 用户要直接落地的需求（workflowctl bug --kind change）：和 bug 走同一条测试循环，按用户原话实现，文档阶段事后补记。
+  # 从实施批准之后的任何阶段都收；写代码、按审查意见修代码期间提的先记下，等手上这段代码改完、到下一个阶段（真机测试或代码审查）时再进循环
+  # （waits_at），审查报的严重问题不会因此没人修。
+  change_landed:
+    <<: *test_loop_event
+    accepted_at: [code_review, e2e_verify, test_fix, docs_update, docs_review, create_pr, report, merge_approval]
+    waits_at: [implement, review_fix]
+  # 需求变更（workflowctl change、合入批准 changes_requested）：先写变更说明（write_up），再请用户确认一次
+  # （change_approval；小改动按用户原话直接批准）。
+  change_requested:
+    judged_by: user
+    accepted_at: [implement, code_review, review_fix, e2e_verify, test_fix, docs_update, docs_review, create_pr, report, merge_approval]
+    write_up: change_proposal

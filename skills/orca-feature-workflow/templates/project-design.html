@@ -1,0 +1,127 @@
+<!doctype html>
+<!--
+给 Agent 的编辑规则（写给维护本文件的 Agent；人读页面时看不到）：
+1. 这是本项目唯一的设计文档：写系统“怎么搭起来的”，不写功能清单（功能写在同目录的 functional-spec.html）。前半是整体设计，“模块设计”一节里每个模块一个 article 元素（class 为 module，id 为 module-英文名）。每个带 id 的 section 是固定章节，不要改 id、不要删章节；暂时没有内容就写“暂无”及原因。
+   只改了某个模块，就只改对应的 article；整体架构或跨模块流程变了才改整体章节。新增模块时，同时把它加进整体架构图和模块表。
+2. 图写在 class 为 mermaid 的 pre 元素里，内容是 Mermaid 源码。整体设计和每个模块都必须有一张架构图（flowchart，画组成部分和它们的连接）和一张时序图（sequenceDiagram，画关键流程里谁先谁后）。节点文字含括号、斜杠或中文标点时加引号，每张图控制在 12 个节点左右。截图等图片放在 docs/assets/ 下，用相对路径引用，并写 alt。
+3. 用大白话写；术语第一次出现时在“术语表”里解释。只写已核实的事实，未核实的标“待确认”。
+4. 样式和脚本在 assets/project-docs.css、assets/project-docs.js，不要在本文件里写样式；目录由脚本自动生成。
+5. 改完运行技能自带的检查脚本：bun 技能目录/scripts/check-project-docs.ts docs/design.html，零错误才算完成。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="doc-type" content="design">
+<meta name="updated" content="{{YYYY-MM-DD}}">
+<title>{{项目名}} 设计文档</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700&amp;family=Noto+Serif+SC:wght@700&amp;family=JetBrains+Mono&amp;display=swap">
+<link rel="stylesheet" href="assets/project-docs.css">
+<script src="assets/project-docs.js" defer></script>
+</head>
+<body>
+<div class="doc">
+<nav class="toc" aria-label="目录"></nav>
+<main>
+<header class="doc-header">
+<p class="eyebrow">设计文档</p>
+<h1>{{项目名}}</h1>
+<p class="doc-meta"><span>最后更新 {{YYYY-MM-DD}}</span><span>对应迭代：<a href="{{最近一次迭代 Spec 的相对路径}}">{{迭代标题}}</a></span><a class="sibling" href="functional-spec.html">功能规格 →</a></p>
+<p class="lede">{{一句话说清系统由哪几部分组成、核心思路是什么。}}</p>
+</header>
+
+<section id="overview">
+<h2>概览</h2>
+<p>{{设计上的关键取向和边界，比如依赖哪些外部系统、哪些事情刻意不做。}}</p>
+</section>
+
+<section id="architecture">
+<h2>整体架构</h2>
+<pre class="mermaid">
+flowchart LR
+  user["{{使用者}}"] --> app["{{主要组成部分}}"]
+</pre>
+<table>
+<thead><tr><th>组成部分</th><th>负责什么</th><th>代码位置</th></tr></thead>
+<tbody><tr><td>{{名称}}</td><td>{{职责}}</td><td><code>{{路径}}</code></td></tr></tbody>
+</table>
+</section>
+
+<section id="flows">
+<h2>关键流程</h2>
+<p>{{最重要的一两条跨模块流程，按步骤写清谁做什么。}}</p>
+<pre class="mermaid">
+sequenceDiagram
+  participant U as {{使用者}}
+  participant A as {{组成部分}}
+  U->>A: {{动作}}
+  A-->>U: {{结果}}
+</pre>
+</section>
+
+<section id="data">
+<h2>数据与状态</h2>
+<p>{{存了哪些数据、放在哪、状态怎么变化；没有持久数据则写“暂无”。}}</p>
+</section>
+
+<section id="interfaces">
+<h2>对外接口</h2>
+<p>{{命令、API、配置项或页面入口，写明输入、输出和出错时的表现。}}</p>
+</section>
+
+<section id="modules">
+<h2>模块设计</h2>
+<table>
+<thead><tr><th>模块</th><th>负责什么</th><th>代码位置</th></tr></thead>
+<tbody><tr><td><a href="#module-{{模块英文名}}">{{模块名}}</a></td><td>{{职责}}</td><td><code>{{路径}}</code></td></tr></tbody>
+</table>
+
+<article class="module" id="module-{{模块英文名}}">
+<h3>{{模块名}}</h3>
+<p><strong>职责与边界：</strong>{{它负责什么、不负责什么；依赖谁、被谁依赖。}}</p>
+<h4>模块架构</h4>
+<pre class="mermaid">
+flowchart LR
+  entry["{{入口}}"] --> core["{{内部组成}}"]
+</pre>
+<h4>模块时序</h4>
+<pre class="mermaid">
+sequenceDiagram
+  participant C as {{调用方}}
+  participant M as {{模块名}}
+  C->>M: {{调用}}
+  M-->>C: {{返回}}
+</pre>
+<h4>接口</h4>
+<p>{{对其他模块或外部暴露的函数、命令、API，输入输出和出错表现。}}</p>
+<h4>数据与状态</h4>
+<p>{{本模块读写的数据和状态变化；没有则写“暂无”。}}</p>
+<h4>限制与注意事项</h4>
+<ul><li>{{改这个模块前必须知道的坑；没有则写“暂无”。}}</li></ul>
+</article>
+</section>
+
+<section id="decisions">
+<h2>决策记录</h2>
+<table>
+<thead><tr><th>日期</th><th>范围</th><th>决定</th><th>为什么</th><th>放弃的做法</th><th>来源</th></tr></thead>
+<tbody><tr><td>{{YYYY-MM-DD}}</td><td>{{整体或模块名}}</td><td>{{决定}}</td><td>{{原因}}</td><td>{{备选及放弃原因}}</td><td><a href="{{迭代 Spec 相对路径}}">{{来源名}}</a></td></tr></tbody>
+</table>
+</section>
+
+<section id="limits">
+<h2>技术限制与注意事项</h2>
+<ul><li>{{跨模块的技术限制、运行环境约束和坑；某个模块独有的写在该模块里；没有则写“暂无”。}}</li></ul>
+</section>
+
+<section id="glossary">
+<h2>术语表</h2>
+<table>
+<thead><tr><th>术语</th><th>白话解释</th></tr></thead>
+<tbody><tr><td>{{术语}}</td><td>{{它是什么、干什么用}}</td></tr></tbody>
+</table>
+</section>
+</main>
+</div>
+</body>
+</html>

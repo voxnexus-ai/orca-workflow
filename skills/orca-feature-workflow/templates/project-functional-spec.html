@@ -1,0 +1,62 @@
+<!doctype html>
+<!--
+给 Agent 的编辑规则（写给维护本文件的 Agent；人读页面时看不到）：
+1. 这是本项目唯一的功能规格：写产品“能做什么、用户看到什么”，不写怎么实现（实现写在同目录的 design.html）。每个带 id 的 section 是固定章节，不要改 id、不要删章节；暂时没有内容就写“暂无”及原因。
+2. 功能清单每一行 tr 的 data-status 只能是 shipped（已上线）、in-progress（开发中）、planned（规划），与实际交付一致；规格确认不等于已上线。
+3. 用大白话写，只写已核实的事实，未核实的标“待确认”。术语在 design.html 的术语表里解释。
+4. 样式和脚本在 assets/project-docs.css、assets/project-docs.js，不要在本文件里写样式；目录由脚本自动生成。
+5. 改完运行技能自带的检查脚本：bun 技能目录/scripts/check-project-docs.ts docs/functional-spec.html，零错误才算完成。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="doc-type" content="functional-spec">
+<meta name="updated" content="{{YYYY-MM-DD}}">
+<title>{{项目名}} 功能规格</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700&amp;family=Noto+Serif+SC:wght@700&amp;family=JetBrains+Mono&amp;display=swap">
+<link rel="stylesheet" href="assets/project-docs.css">
+<script src="assets/project-docs.js" defer></script>
+</head>
+<body>
+<div class="doc">
+<nav class="toc" aria-label="目录"></nav>
+<main>
+<header class="doc-header">
+<p class="eyebrow">功能规格</p>
+<h1>{{项目名}}</h1>
+<p class="doc-meta"><span>最后更新 {{YYYY-MM-DD}}</span><span>对应迭代：<a href="{{最近一次迭代 Spec 的相对路径}}">{{迭代标题}}</a></span><a class="sibling" href="design.html">设计文档 →</a></p>
+<p class="lede">{{一句话说清这是什么、给谁用、解决什么问题。}}</p>
+</header>
+
+<section id="overview">
+<h2>概览</h2>
+<p>{{当前状态：哪些已上线、正在做什么。}}</p>
+<p><strong>不做的事：</strong>{{容易被误解的边界；没有则写“暂无”。}}</p>
+</section>
+
+<section id="features">
+<h2>功能清单</h2>
+<p>从用户角度写“能做什么”，每行一个功能；状态与实际交付一致。</p>
+<table>
+<thead><tr><th>功能</th><th>用户能看到的行为</th><th>来源</th></tr></thead>
+<tbody>
+<tr data-status="planned"><td>{{功能名}}</td><td>{{可观察的行为，包括关键的出错情况}}</td><td><a href="{{迭代 Spec 相对路径}}">{{来源名}}</a></td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="known-issues">
+<h2>已知限制</h2>
+<ul><li>{{用户会碰到的限制、尚未验证的功能；没有则写“暂无”。技术层面的限制写在 design.html。}}</li></ul>
+</section>
+
+<section id="iterations">
+<h2>迭代索引</h2>
+<ul><li>{{YYYY-MM-DD}}：<a href="{{迭代 Spec 相对路径}}">{{迭代标题}}</a></li></ul>
+<p>完整变更见 <a href="../CHANGELOG.md">CHANGELOG</a>。</p>
+</section>
+</main>
+</div>
+</body>
+</html>
