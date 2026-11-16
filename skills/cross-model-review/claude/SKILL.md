@@ -1,5 +1,5 @@
 ---
-name: code-review-double
+name: cross-model-review
 description: 并行调用 Codex 和 Claude 子代理审查同一份代码改动，独立收集问题后去重、复核并给出中文结论。用于用户明确要求双模型代码审查时。
 argument-hint: "[基线分支或提交，或已审树与本轮影响面]"
 allowed-tools: Bash, Read, Grep, Glob, Agent

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the orca-feature-workflow and code-review-double skills for Claude Code and/or Codex.
+# Install the orca-feature-workflow and cross-model-review skills for Claude Code and/or Codex.
 # Usage: ./install.sh [--claude] [--codex] [--dry-run] [--force]
 #   Without --claude/--codex, installs for every agent CLI found on PATH.
 #   Targets: ${CLAUDE_CONFIG_DIR:-~/.claude}/skills and ${CODEX_HOME:-~/.codex}/skills.
@@ -51,7 +51,7 @@ for agent in "${agents[@]}"; do
     codex) root="${CODEX_HOME:-$HOME/.codex}/skills" ;;
   esac
   install_skill "$here/skills/orca-feature-workflow" "$root/orca-feature-workflow" || status=1
-  install_skill "$here/skills/code-review-double/$agent" "$root/code-review-double" || status=1
+  install_skill "$here/skills/cross-model-review/$agent" "$root/cross-model-review" || status=1
 done
 [ "$dry" -eq 1 ] && echo "(dry run: nothing written)"
 exit "$status"

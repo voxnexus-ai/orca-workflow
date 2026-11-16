@@ -945,7 +945,7 @@ exit 99
   expect(existsSync(join(dir, "handoffs", "accepted-retired-task_old_tr.json"))).toBe(false);
 });
 
-test("code-review-double findings drive the fix loop, and one review suffices when the other provider is unavailable", () => {
+test("cross-model-review findings drive the fix loop, and one review suffices when the other provider is unavailable", () => {
   const dir = mkdtempSync(join(tmpdir(), "workflow-runner-review-finding-"));
   const repo = join(dir, "repo"); mkdirSync(repo);
   const git = (...args: string[]) => {
@@ -965,7 +965,7 @@ test("code-review-double findings drive the fix loop, and one review suffices wh
   writeFileSync(statePath, JSON.stringify(state));
   writeFileSync(join(dir, "runner.json"), JSON.stringify({ run_dir: dir, orca_run: "run_test", coordinator: "term_coordinator", worktree: repo, poll_seconds: 1 }));
   const fakeOrca = join(dir, "fake-orca");
-  // The worker followed code-review-double: Codex had no quota, Claude reviewed.
+  // The worker followed cross-model-review: Codex had no quota, Claude reviewed.
   const review = (name: string, report: object, task: string, markdownFirst = false, env: Record<string, string> = {}) => {
     const evidence = join(dir, `${name}-claude.md`); writeFileSync(evidence, "claude review transcript\n");
     const path = join(dir, `${name}.json`);
@@ -2129,12 +2129,17 @@ test("code review stops for the user at its round limit, and a raised limit lets
   // The user allows more rounds: the runner goes on to dispatch the next review (here it then fails on the missing review skill).
   const raised = Bun.spawnSync([process.execPath, runner, "resume", "--run-dir", dir, "--review-limit", "code_review=30"], { env });
   expect(raised.stdout.toString()).not.toContain("review_limit_reached");
-  expect(raised.stderr.toString()).toContain("code-review-double skill missing");
+  expect(raised.stderr.toString()).toContain("cross-model-review skill missing");
   expect(JSON.parse(readFileSync(join(dir, "runner.json"), "utf8")).review_limits).toEqual({ code_review: 30 });
+  // A shared skill directory that still uses the skill's former name is accepted.
+  const legacy = join(dir, ".shared-agent-skills", "claude", "code-review-double"); mkdirSync(legacy, { recursive: true }); writeFileSync(join(legacy, "SKILL.md"), "# review\n");
+  const legacyFound = Bun.spawnSync([process.execPath, runner, "resume", "--run-dir", dir], { env });
+  expect(legacyFound.stderr.toString()).not.toContain("cross-model-review skill missing");
+  rmSync(legacy, { recursive: true, force: true });
   // The review skill installed in the agent's own skill directory (as install.sh does) is found.
-  const installed = join(dir, "claude-config", "skills", "code-review-double"); mkdirSync(installed, { recursive: true }); writeFileSync(join(installed, "SKILL.md"), "# review\n");
+  const installed = join(dir, "claude-config", "skills", "cross-model-review"); mkdirSync(installed, { recursive: true }); writeFileSync(join(installed, "SKILL.md"), "# review\n");
   const found = Bun.spawnSync([process.execPath, runner, "resume", "--run-dir", dir], { env });
-  expect(found.stderr.toString()).not.toContain("code-review-double skill missing");
+  expect(found.stderr.toString()).not.toContain("cross-model-review skill missing");
 });
 
 test("at the docs review limit the author fixes the findings while the coordinator decides the next review", () => {
@@ -2204,8 +2209,8 @@ test("in a container without user namespaces the code reviewer runs Codex with i
   const home = join(dir, "home");
   // The code review worker is Codex per workflow.yaml; its own copy of the review skill is used.
   for (const agent of ["claude", "codex"]) {
-    mkdirSync(join(home, ".shared-agent-skills", agent, "code-review-double"), { recursive: true });
-    writeFileSync(join(home, ".shared-agent-skills", agent, "code-review-double", "SKILL.md"), "review\n");
+    mkdirSync(join(home, ".shared-agent-skills", agent, "cross-model-review"), { recursive: true });
+    writeFileSync(join(home, ".shared-agent-skills", agent, "cross-model-review", "SKILL.md"), "review\n");
   }
   const state = JSON.parse(readFileSync(join(dir, "workflow-state.json"), "utf8"));
   state.stage = "code_review"; state.repo_path = dir;
@@ -3213,9 +3218,9 @@ test("fix, docs and change-proposal workers are told the rules their hand-in is 
     extra(state, dir);
     if (["implement", "test_fix"].includes(stage)) fixtureOrigin(dir);
     writeFileSync(statePath, JSON.stringify(state));
-    // The code review reads the code-review-double skill from the shared skills.
-    mkdirSync(join(dir, ".shared-agent-skills/codex/code-review-double"), { recursive: true });
-    writeFileSync(join(dir, ".shared-agent-skills/codex/code-review-double/SKILL.md"), "review");
+    // The code review reads the cross-model-review skill from the shared skills.
+    mkdirSync(join(dir, ".shared-agent-skills/codex/cross-model-review"), { recursive: true });
+    writeFileSync(join(dir, ".shared-agent-skills/codex/cross-model-review/SKILL.md"), "review");
     writeFileSync(join(dir, "runner.json"), JSON.stringify({ run_dir: dir, orca_run: "run_test", coordinator: "term_c", worktree: dir, poll_seconds: 1, worker_agent: "codex" }));
     Bun.spawnSync([process.execPath, resolve(import.meta.dir, "../scripts/workflow-runner.ts"), "resume", "--run-dir", dir], { env: { ...process.env, ORCA_ADE_BIN: "/bin/false", HOME: dir } });
     const [file] = readdirSync(join(dir, "tasks"));
@@ -3296,7 +3301,7 @@ test("fix, docs and change-proposal workers are told the rules their hand-in is 
     writeFileSync(join(dir, "verified-trees.json"), JSON.stringify({ docs_at: "2026-10-06T00:30:00.000Z" })); })).not.toContain("已记过的");
   // The one review after the loop is told about them too, so it does not read them as beyond the Spec.
   expect(taskFor("code_review", (state, dir) => { state.bugs = [{ kind: "change", text: "用法里加一行示例", actor: "o", channel: "conversation", requested_at: "t", requested_stage: "e2e_verify", applied_at: "2026-10-06T00:00:00.000Z" }]; state.history = [];
-    mkdirSync(join(dir, ".shared-agent-skills", "codex", "code-review-double"), { recursive: true }); writeFileSync(join(dir, ".shared-agent-skills", "codex", "code-review-double", "SKILL.md"), "# review\n"); })).toContain("review it against the user's words, not as work beyond the Spec");
+    mkdirSync(join(dir, ".shared-agent-skills", "codex", "cross-model-review"), { recursive: true }); writeFileSync(join(dir, ".shared-agent-skills", "codex", "cross-model-review", "SKILL.md"), "# review\n"); })).toContain("review it against the user's words, not as work beyond the Spec");
   // The PR's task writes the delivery report too (one agent owns both steps), and is told everything the report must name.
   const prTask = taskFor("create_pr", (state, dir) => { state.history = [{ at: "t", from: "docs_update", outcome: "code_changed", to: "unit_verify", details: { trigger: "code_changed.redo", reason: "only the first argument is used now" } },
       { at: "t2", from: "code_review", outcome: "pass", to: "docs_update" }, { at: "t3", from: "e2e_verify", outcome: "pass", to: "code_review" }];
@@ -3395,7 +3400,7 @@ test("fix, docs and change-proposal workers are told the rules their hand-in is 
   expect(docsTask).toContain("do not send the work back to have the approved lines changed");
   // The code review covers the impact surface only, against the code of the last passing review.
   const surfaceTask = taskFor("code_review", (_, dir) => {
-    for (const agent of ["codex", "claude"]) { mkdirSync(join(dir, ".shared-agent-skills", agent, "code-review-double"), { recursive: true }); writeFileSync(join(dir, ".shared-agent-skills", agent, "code-review-double", "SKILL.md"), "review\n"); }
+    for (const agent of ["codex", "claude"]) { mkdirSync(join(dir, ".shared-agent-skills", agent, "cross-model-review"), { recursive: true }); writeFileSync(join(dir, ".shared-agent-skills", agent, "cross-model-review", "SKILL.md"), "review\n"); }
     const git = (...args: string[]) => Bun.spawnSync(["git", "-C", dir, "-c", "user.name=T", "-c", "user.email=t@t", ...args]).stdout.toString().trim();
     git("init", "-q"); writeFileSync(join(dir, ".gitignore"), "*\n!*.ts\n!.gitignore\n"); writeFileSync(join(dir, "a.ts"), "a\n"); writeFileSync(join(dir, "b.ts"), "b\n"); writeFileSync(join(dir, "c.ts"), "c\n");
     git("add", ".gitignore", "a.ts", "b.ts", "c.ts"); git("commit", "-qm", "reviewed");
@@ -3871,7 +3876,7 @@ esac
   expect(existsSync(join(explicitDefaultModel.fixture.dir, "terminal-cleanup", "task_review.json"))).toBe(true);
   const actualQuota = setup(false), actualProbe = join(actualQuota.dir, "probe.py");
   writeFileSync(actualProbe, readFileSync(probe, "utf8")); chmodSync(actualProbe, 0o755);
-  const reviewFixture=join(actualQuota.dir,".shared-agent-skills","claude","code-review-double");
+  const reviewFixture=join(actualQuota.dir,".shared-agent-skills","claude","cross-model-review");
   mkdirSync(reviewFixture,{recursive:true});writeFileSync(join(reviewFixture,"SKILL.md"),"# Isolated review skill fixture\n");
   const originalReceipt=join(actualQuota.dir,"receipt.json");
   writeFileSync(originalReceipt,JSON.stringify({...JSON.parse(readFileSync(originalReceipt,"utf8")),run:"run_test"}));
@@ -4142,7 +4147,7 @@ test("a code review records the code it is given when it is dispatched, through 
   git("init", "-q"); git("config", "user.name", "T"); git("config", "user.email", "t@example.test");
   writeFileSync(join(repo, "app.ts"), "export const a = 1;\n"); git("add", "."); git("commit", "-qm", "base");
   writeFileSync(join(repo, "app.ts"), "export const a = 2;\n");
-  const skill = join(dir, ".shared-agent-skills", "claude", "code-review-double"); mkdirSync(skill, { recursive: true }); writeFileSync(join(skill, "SKILL.md"), "# review\n");
+  const skill = join(dir, ".shared-agent-skills", "claude", "cross-model-review"); mkdirSync(skill, { recursive: true }); writeFileSync(join(skill, "SKILL.md"), "# review\n");
   writeFileSync(join(dir, "workflow-state.json"), JSON.stringify({ run_id: "run_test", request: "request", stage: "code_review", repo_path: repo, artifacts: {}, history: [] }));
   writeFileSync(join(dir, "runner.json"), JSON.stringify({ run_dir: dir, orca_run: "run_test", coordinator: "term_coordinator", worktree: repo, poll_seconds: 1, worker_agent: "claude" }));
   const fake = join(dir, "fake-orca");
@@ -4699,8 +4704,8 @@ function rdDispatch(stage: string, runner: Record<string, unknown>, o: { authors
     state.artifacts[name] = { path, sha256: createHash("sha256").update(readFileSync(path)).digest("hex") };
   }
   writeFileSync(statePath, JSON.stringify(state));
-  mkdirSync(join(dir, ".shared-agent-skills/codex/code-review-double"), { recursive: true });
-  writeFileSync(join(dir, ".shared-agent-skills/codex/code-review-double/SKILL.md"), "review");
+  mkdirSync(join(dir, ".shared-agent-skills/codex/cross-model-review"), { recursive: true });
+  writeFileSync(join(dir, ".shared-agent-skills/codex/cross-model-review/SKILL.md"), "review");
   writeFileSync(join(dir, "runner.json"), JSON.stringify({ run_dir: dir, orca_run: "run_test", coordinator: "term_coordinator", worktree: repo, poll_seconds: 1, ...runner }));
   const kept = o.authors?.RD as any;
   if (o.authors) writeFileSync(join(dir, "authors.json"), JSON.stringify(Object.fromEntries(Object.entries(o.authors).map(([role, a]: [string, any]) =>

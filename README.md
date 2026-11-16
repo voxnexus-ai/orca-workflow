@@ -9,7 +9,7 @@
 | Path | What it is |
 | --- | --- |
 | `skills/orca-feature-workflow/` | The workflow skill. It holds the coordinator instructions (`SKILL.md`), stage configuration (`workflow.yaml`), the runner, controller and module scripts (`scripts/`), per-stage document templates (`templates/`) and tests (`tests/`). |
-| `skills/code-review-double/claude/`, `.../codex/` | The dual-model code review skill used by the `code_review` stage, with one variant per agent CLI. |
+| `skills/cross-model-review/claude/`, `.../codex/` | The dual-model code review skill used by the `code_review` stage, with one variant per agent CLI. |
 | `install.sh` | Installs both skills into Claude Code's and/or Codex's skill directories. |
 
 ## How it works

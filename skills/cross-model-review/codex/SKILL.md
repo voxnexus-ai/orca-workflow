@@ -1,6 +1,6 @@
 ---
-name: code-review-double
-description: 让 Codex subagent 与本机 Claude Code 对同一份代码改动做两次独立审查，再去重、交叉判断并输出中文汇总。用于用户说“code-review-double”“双模型代码审查”“双模型审查”“Codex 和 Claude 一起 review”，或要求审查未提交改动、当前分支相对某个基线分支的改动时。只报告问题，不修改代码。
+name: cross-model-review
+description: 让 Codex subagent 与本机 Claude Code 对同一份代码改动做两次独立审查，再去重、交叉判断并输出中文汇总。用于用户说“cross-model-review”“双模型代码审查”“双模型审查”“Codex 和 Claude 一起 review”，或要求审查未提交改动、当前分支相对某个基线分支的改动时。只报告问题，不修改代码。
 ---
 
 # 双模型代码审查

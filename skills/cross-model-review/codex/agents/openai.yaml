@@ -1,4 +1,4 @@
 interface:
   display_name: "双模型代码审查"
   short_description: "由 Codex subagent 和 Claude 独立审查并汇总发现"
-  default_prompt: "使用 $code-review-double，让 Codex subagent 和 Claude 审查当前未提交的代码改动。"
+  default_prompt: "使用 $cross-model-review，让 Codex subagent 和 Claude 审查当前未提交的代码改动。"
