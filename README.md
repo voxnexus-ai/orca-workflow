@@ -60,7 +60,7 @@ flowchart TD
 ## Install
 
 ```sh
-git clone https://github.com/<org>/orca-workflow.git
+git clone https://github.com/voxnexus-ai/orca-workflow.git
 cd orca-workflow
 ./install.sh --dry-run   # show what would be installed
 ./install.sh             # install for every agent CLI found (or pass --claude / --codex)
