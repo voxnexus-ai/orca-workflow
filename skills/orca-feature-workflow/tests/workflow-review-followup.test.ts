@@ -15,6 +15,14 @@ test("medium and low repairs close without another review while keeping the actu
   expect(typeof (followups as any).verifyReviewFollowup).toBe("function");
   const accepted = (followups as any).verifyReviewFollowup(review, "reviewed", ["one", "helper", "two"], claim);
   expect(accepted).toMatchObject({ reviewed_tree: "reviewed", independent_review: false, validation: claim.validation });
+  const scope = ["one", "helper", "two"];
+  const structured = { ...claim, scope_unchanged: true as const, validation: ["focused check passed", { command: "bun test helper.test.ts", failures: 0 }] };
+  expect(followups.verifyReviewFollowup(review, "reviewed", scope, structured).validation)
+    .toBe('focused check passed; {"command":"bun test helper.test.ts","failures":0}');
+  for (const validation of [[], [null], [""], [{}], 1]) {
+    expect(() => followups.verifyReviewFollowup(review, "reviewed", scope, { ...structured, validation } as followups.ReviewFollowup))
+      .toThrow("must identify only medium/low fixes");
+  }
   for (const invalid of [{ ...claim, scope_unchanged: false }, { ...claim, review_sha256: "another" },
     { ...claim, fixes: [{ finding: 9, files: ["one", "helper", "two"] }] }, { ...claim, fixes: [{ finding: 0, files: ["one"] }] }]) {
     expect(() => (followups as any).verifyReviewFollowup(review, "reviewed", ["one", "helper", "two"], invalid)).toThrow();

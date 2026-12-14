@@ -44,7 +44,7 @@ import { verifyReviewFollowup } from "./workflow-review-followup";
 import { outcomes, outputs } from "./workflow-stages";
 import { judge } from "./workflow-judge";
 import { docsBegunFor, specWithStatus } from "./workflow-spec";
-import { acceptedAt, activeDevelopmentProfile, decide as judgeDecision, decisionPoint, readWorkflow, upgrade, workflowOf, AgentDecisionUnavailable, type Point, type Recheck } from "./workflow-flow";
+import { acceptedAt, activeDevelopmentProfile, checkWorkflow, decide as judgeDecision, decisionPoint, readWorkflow, upgrade, workflowOf, AgentDecisionUnavailable, type Point, type Recheck } from "./workflow-flow";
 
 type Config = {
   run_dir: string; orca_run: string; coordinator: string; worktree: string;
@@ -1566,7 +1566,7 @@ function readHandoff(pending: Pending): any {
 // The code review verdict as the gate needs it: findings with a severity, and per provider (codex, claude)
 // either a completed review with its evidence file or the reason it was unavailable. Taken as written when
 // it fits (extra entries, such as a merged report, and letter case aside); otherwise read by an outside agent.
-type ReviewReading = { findings: Array<{ severity: string; [key: string]: unknown }>; reviews: Array<{ source: string; status: string; evidence?: string; reason?: string }> };
+type ReviewReading = { findings: Array<{ severity: string; [key: string]: unknown }>; reviews: Array<{ source: string; status: string; evidence?: string; path?: string; reason?: string }> };
 function readCodeReview(paths: string[]): ReviewReading {
   const fits = (data: any) => data && Array.isArray(data.findings) && Array.isArray(data.reviews) &&
     data.findings.every((item: any) => SEVERITIES.includes(String(item?.severity).toLowerCase())) &&
@@ -2273,8 +2273,19 @@ function acceptHandoff(config: Config, pending: Pending) {
     const completed: any[] = [], unavailable: Array<{ source: string; reason: string }> = [];
     for (const source of ["codex", "claude"]) {
       const item = review.reviews.find(entry => entry.source === source);
-      if (item?.status === "completed" && typeof item.evidence === "string" && existsSync(item.evidence)) completed.push(item);
-      else if (item?.status === "unavailable" && String(item.reason ?? "").trim()) unavailable.push({ source, reason: String(item.reason) });
+      if (item?.status === "completed") {
+        // Worker handoffs and captured verdicts use different names for the same raw file.
+        const evidence = typeof item.evidence === "string" ? item.evidence.trim() : "";
+        const path = typeof item.path === "string" ? item.path.trim() : "";
+        if (evidence && path && resolve(evidence) !== resolve(path))
+          sendBack(`the ${source} review names two different raw output files in evidence and path`);
+        const raw = evidence || path;
+        if (raw && existsSync(raw) && statSync(raw).isFile()) {
+          completed.push({ ...item, evidence: raw });
+          continue;
+        }
+      }
+      if (item?.status === "unavailable" && String(item.reason ?? "").trim()) unavailable.push({ source, reason: String(item.reason) });
       else sendBack(`the ${source} review must be completed with its raw output file, or unavailable with the reason`);
     }
     if (completed.length === 2 && sha(readFileSync(completed[0].evidence)) === sha(readFileSync(completed[1].evidence))) sendBack("the codex and claude reviews must each have their own raw output file (the two files are the same)");
@@ -5222,6 +5233,8 @@ function notifyUser(config: Config, reason?: string) {
 
 let releaseRunLock: (() => void) | undefined;
 try {
+  if (args.includes("--workflow") && command !== "start")
+    fail("--workflow is only accepted by start; resume uses the configuration recorded at startup");
   if (args.includes("--background")) {
     if (!["start", "resume"].includes(command)) fail("--background is supported by start and resume only");
     await launchBackgroundRunner();
@@ -5240,12 +5253,21 @@ try {
       finally { try { releaseRunLock?.(); } finally { process.exit(code); } }
     });
   }
-  if (command === "help") { console.log("workflow-runner start|resume|park|status|answer|tell|notification-ack|ask-user|notify|alert|handoff|mail-check|mail-watch --run-dir DIR [--background (start/resume only)] --worktree PATH [--coordinator TERMINAL_OR_SESSION (chat defaults to current session)] [--orca-run ID] [--request TEXT] [--managed-parent PATH] [--issue GITHUB_ISSUE_URL] [--authorization-text TEXT] [--initiator-session SESSION --initiator-name NAME [--initiator-authorization TEXT]] [--spec-review-agents N --spec-review-models MODEL,MODEL] (same for plan-review, test-acceptance and docs-review); resume may use --confirm-worktree-identity --reason TEXT after checking a remounted worktree; park requires --reason TEXT; mail-check|mail-watch use --root DIR [--interval-seconds 30..3600]; answer requires --text TEXT --actor NAME --channel conversation|email (or --channel initiator --initiator-session SESSION); tell requires --text TEXT (sent to every worker at work now); notification-ack requires --id ID --instance ID --coordinator TERMINAL_OR_SESSION; ask-user takes --text QUESTION [--wait-task TASK ...] or --answered ID [--text ANSWER] [--channel initiator --initiator-session SESSION] or --retry-wait ID; notify takes an optional --reason TEXT for a stuck-Run alert; alert requires --reason TEXT"); process.exit(0); }
+  if (command === "help") { console.log("workflow-runner start|resume|park|status|answer|tell|notification-ack|ask-user|notify|alert|handoff|mail-check|mail-watch --run-dir DIR [--background (start/resume only)] [--workflow FILE (start only)] --worktree PATH [--coordinator TERMINAL_OR_SESSION (chat defaults to current session)] [--orca-run ID] [--request TEXT] [--managed-parent PATH] [--issue GITHUB_ISSUE_URL] [--authorization-text TEXT] [--initiator-session SESSION --initiator-name NAME [--initiator-authorization TEXT]] [--spec-review-agents N --spec-review-models MODEL,MODEL] (same for plan-review, test-acceptance and docs-review); resume may use --confirm-worktree-identity --reason TEXT after checking a remounted worktree; park requires --reason TEXT; mail-check|mail-watch use --root DIR [--interval-seconds 30..3600]; answer requires --text TEXT --actor NAME --channel conversation|email (or --channel initiator --initiator-session SESSION); tell requires --text TEXT (sent to every worker at work now); notification-ack requires --id ID --instance ID --coordinator TERMINAL_OR_SESSION; ask-user takes --text QUESTION [--wait-task TASK ...] or --answered ID [--text ANSWER] [--channel initiator --initiator-session SESSION] or --retry-wait ID; notify takes an optional --reason TEXT for a stuck-Run alert; alert requires --reason TEXT"); process.exit(0); }
   if (command === "start") {
     if (existsSync(configFile)) fail(`runner already exists at ${configFile}; use resume`);
+    let workflowPath: string | undefined;
+    let customWorkflow: ReturnType<typeof readWorkflow> | undefined;
+    if (args.includes("--workflow")) {
+      const file = required("workflow");
+      if (!file.trim() || file.startsWith("--")) fail("--workflow needs a YAML file");
+      workflowPath = resolve(file);
+      customWorkflow = readWorkflow(workflowPath);
+      checkWorkflow(customWorkflow);
+    }
     const developmentMode = val("development-mode"), developmentSource = val("development-mode-source");
     if (developmentMode !== undefined) {
-      const modes = readWorkflow(resolve(skillDir, "workflow.yaml")).development_modes ?? {};
+      const modes = (customWorkflow ?? readWorkflow(resolve(skillDir, "workflow.yaml"))).development_modes ?? {};
       if (!Object.hasOwn(modes, developmentMode) || !Array.isArray(modes[developmentMode]?.omit_stages) || !developmentSource?.trim())
         fail("select a configured --development-mode and provide the user's --development-mode-source before starting");
     } else if (developmentSource !== undefined) fail("--development-mode-source requires --development-mode");
@@ -5269,6 +5291,7 @@ try {
     if (initialHead.exitCode === 0) writeJson(startTreeFile, { tree: worktreeTree(worktree, runDir),
       head: initialHead.stdout.toString().trim(), at: new Date().toISOString() });
     controller("init", "--request", request, "--repo", worktree,
+      ...(workflowPath ? ["--workflow", workflowPath] : []),
       ...(developmentMode ? ["--development-mode", developmentMode, "--development-mode-source", developmentSource!] : []),
       ...(authorization ? ["--mode", "development_test", "--authorization-source", authorization] : []),
       ...(initiatorSession ? ["--initiator-session", initiatorSession, "--initiator-name", initiatorName!,

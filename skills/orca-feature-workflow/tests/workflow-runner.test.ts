@@ -4782,36 +4782,50 @@ test("the delivery report names RD's agent as configured and as its session actu
 });
 
 test("start records RD's agent and why, and refuses an unknown agent or one given without a reason", () => {
-  const start = (...extra: string[]) => {
+  const start = (extra: string[] = [], workflow?: string) => {
     const dir = mkdtempSync(join(tmpdir(), "workflow-runner-rd-start-"));
     const runner = resolve(import.meta.dir, "../scripts/workflow-runner.ts"), fake = join(dir, "orca");
     expect(Bun.spawnSync(["git", "init", "-q", dir]).exitCode).toBe(0);
     expect(Bun.spawnSync(["git", "-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-qm", "baseline"]).exitCode).toBe(0);
     writeFileSync(fake, `#!/bin/sh\nif [ "$1" = terminal ]; then echo '{"ok":true,"result":{"terminal":{"worktreePath":"${dir}"}}}'; exit 0; fi\nif [ "$1" = orchestration ] && [ "$2" = run-show ]; then echo '{"ok":true,"result":{"run":{"id":"run_test","coordinator_handle":"term_expected"}}}'; exit 0; fi\nexit 99\n`);
     chmodSync(fake, 0o755);
+    const customPath = join(dir, "custom-workflow.yaml");
+    if (workflow !== undefined) writeFileSync(customPath, workflow);
     const r = Bun.spawnSync([process.execPath, runner, "start", "--run-dir", dir, "--worktree", dir, "--coordinator", "term_expected",
-      "--orca-run", "run_test", "--request", "one-line request", "--poll-seconds", "1", ...extra],
+      "--orca-run", "run_test", "--request", "one-line request", "--poll-seconds", "1",
+      ...(workflow !== undefined ? ["--workflow", customPath] : []), ...extra],
     { env: { ...process.env, ORCA_ADE_BIN: fake, ORCA_WORKFLOW_MAIL_TO: "" }, timeout: 300_000 });
     const config = existsSync(join(dir, "runner.json")) ? JSON.parse(readFileSync(join(dir, "runner.json"), "utf8")) : undefined;
-    return { out: r.stdout.toString(), err: r.stderr.toString(), config };
+    const statePath = join(dir, "workflow-state.json");
+    const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : undefined;
+    return { out: r.stdout.toString(), err: r.stderr.toString(), config, state, customPath };
   };
-  const chosen = start("--rd-agent", "codex", "--rd-agent-source", "协调者判断：修界面");
+  const chosen = start(["--rd-agent", "codex", "--rd-agent-source", "协调者判断：修界面"]);
   expect(chosen.config, chosen.err).toMatchObject({ rd_agent: "codex", rd_agent_source: "协调者判断：修界面" });
   expect(chosen.out).toContain('"rd_agent":"codex","rd_agent_source":"协调者判断：修界面"');
   expect(start().config).toMatchObject({ rd_agent: "claude", rd_agent_source: "未指定，按默认 Claude" });
-  const unknown = start("--rd-agent", "gpt", "--rd-agent-source", "x");
+  const unknown = start(["--rd-agent", "gpt", "--rd-agent-source", "x"]);
   expect(unknown.err).toContain("--rd-agent must be claude or codex");
   expect(unknown.config).toBeUndefined();
   // A flag given without its value is refused, not read as "not given".
-  const bare = start("--rd-agent");
+  const bare = start(["--rd-agent"]);
   expect(bare.err).toContain("--rd-agent must be claude or codex");
   expect(bare.config).toBeUndefined();
-  const bareSource = start("--rd-agent-source");
+  const bareSource = start(["--rd-agent-source"]);
   expect(bareSource.err).toContain("--rd-agent-source requires --rd-agent");
   expect(bareSource.config).toBeUndefined();
-  const unexplained = start("--rd-agent", "codex");
+  const unexplained = start(["--rd-agent", "codex"]);
   expect(unexplained.err).toContain("--rd-agent requires --rd-agent-source");
   expect(unexplained.config).toBeUndefined();
+  const defaults = readFileSync(resolve(import.meta.dir, "../workflow.yaml"), "utf8");
+  const custom = defaults.replace("    model: opus\n", "    model: sonnet\n");
+  expect(custom).not.toBe(defaults);
+  const tailored = start(["--development-mode", "light", "--development-mode-source", "User approved the light mode"], custom);
+  expect(tailored.state, tailored.err).toMatchObject({ workflow_source: tailored.customPath, development_mode: "light" });
+  expect(readFileSync(tailored.state.workflow_path, "utf8")).toBe(custom);
+  const invalid = start([], defaults.replace(/(^entry:) .+/m, "$1 unknown_stage"));
+  expect(invalid.err).toContain("unknown entry stage");
+  expect(invalid.state).toBeUndefined();
 });
 
 test("chat start discovers its own session without a terminal handle and checks the bound Run", () => {
