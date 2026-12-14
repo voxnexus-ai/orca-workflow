@@ -1,6 +1,6 @@
 # Orca Workflow
 
-**From "AI writes code" to "AI delivers".** A script-driven, multi-agent development workflow for [Orca](https://github.com/stablyai/orca). You state one requirement; a coordinator agent drives it through spec, plan, implementation, real-environment testing, Claude + Codex dual-model code review, docs and a pull request. You step in at two points only: **approve the plan** and **approve the merge**. Either can be done in chat or by replying to an email.
+**From "AI writes code" to "AI delivers".** A script-driven, multi-agent development workflow for [Orca](https://github.com/stablyai/orca). A coordinator drives one requirement through spec, plan, implementation, real-environment testing, Claude + Codex dual-model code review, docs and a pull request. After confirming startup settings, you approve the plan and merge in chat or by replying to an email.
 
 > The skill's own instructions, prompts and templates are written in Chinese, and the agents work fine with them. Requirements and replies can be in any language.
 
@@ -72,11 +72,12 @@ Skills go to `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/` and `${CODEX_HOME:-~/.cod
 
 1. Open your project in Orca and start a Claude Code or Codex session in it.
 2. Describe what you want, e.g. *"Add 'remember me' to the login page, valid for 7 days."*
-3. The coordinator asks you to pick a mode. It then creates an isolated worktree and an Orca run, starts the runner, and drives the work to a PR.
+3. Confirm who coordinates, the development mode, and the agents' models and reasoning settings. The coordinator then creates an isolated worktree, starts the runner, and drives the work to a PR.
 4. Reply when it asks a question or requests an approval.
 
 Optional settings:
 
+- Model selection for one run: leave the bundled configuration in place for the defaults. To customize models, copy `skills/orca-feature-workflow/workflow.yaml` to a stable local path, edit the role models, and give the coordinator that path to pass as `start --workflow FILE`. Use model IDs available to your CLI accounts. Reasoning effort follows the CLI settings for this release.
 - Approval/alert emails: pass `--mail-to`, or set `ORCA_WORKFLOW_MAIL_TO`, or put `{"to": "you@example.com"}` in `~/.config/orca-feature-workflow/mail.json`.
 - GitHub Issue intake: label an issue and let an Orca automation claim it. See "从 GitHub Issue 接活" in `skills/orca-feature-workflow/SKILL.md`.
 - State root: `ORCA_WORKFLOW_STATE_ROOT`.

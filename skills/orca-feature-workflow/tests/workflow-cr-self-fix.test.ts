@@ -283,6 +283,21 @@ test("an unchanged legacy CR remains valid without a final tree field", () => {
   expect(existsSync(join(f.dir, "verification"))).toBe(false);
 });
 
+test("review evidence accepts the path alias and rejects conflicting raw files", () => {
+  const legacy = fixture(false);
+  const reviews = legacy.reviews().map(({ evidence, ...entry }) => ({ ...entry, ...(evidence ? { path: evidence } : {}) }));
+  const clean = legacy.run({ review_tree: legacy.reviewed, blocking_count: 0, findings: [], reviews });
+  expect(clean.stdout.toString(), clean.stderr.toString()).toContain('"event":"accepted","stage":"code_review","outcome":"pass"');
+  const accepted = JSON.parse(readFileSync(legacy.stateFile, "utf8")).artifacts.code_review;
+  expect(JSON.parse(readFileSync(accepted.path, "utf8")).reviews[0].path).toBe(reviews[0].path!);
+
+  const conflict = fixture(false);
+  const conflicting = conflict.reviews().map(entry => ({ ...entry, ...(entry.evidence ? { path: join(conflict.dir, "other.txt") } : {}) }));
+  const rejected = conflict.run({ review_tree: conflict.reviewed, blocking_count: 0, findings: [], reviews: conflicting });
+  expect(rejected.stdout.toString() + rejected.stderr.toString()).toContain("names two different raw output files");
+  expect(JSON.parse(readFileSync(conflict.stateFile, "utf8")).stage).toBe("code_review");
+});
+
 test("a full CR report refuses an explicitly incremental provider receipt", () => {
   const f = fixture(false), reviews: any[] = f.reviews();
   reviews[0].review_scope = { mode: "incremental", base_tree: f.started, files: ["app.js"] };

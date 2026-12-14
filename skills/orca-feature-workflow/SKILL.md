@@ -79,7 +79,17 @@ description: 在 Orca 管理的项目中，用户提出要实现功能或修复�
 
 Issue 自动化接活已有用户授权的模式预设：明确标为 Bug 的走极速 `fast`，其他走标准 `standard`，按“从 GitHub Issue 接活”执行；此入口不再逐个 Issue 询问模式。
 
-拿到新需求，先向用户展示四种固定研发模式并请其选择，再按下面四步启动；不开放自定义阶段组合。全流程 `full` 保留全部阶段；标准 `standard` 省略 Spec 独立审查、Plan 独立审查和文档独立复审；轻量 `light` 走的阶段和标准一样，用于小需求：这个需求自己的 Spec 和 Plan 用一页纸的模板（`templates/requirements-light.md`、`templates/plan-light.md`），调查由写的人自己做、不派子代理，但动手前读代码、查受影响的调用方和接口这些不省，项目文档该更新的照常更新；极速 `fast` 用于修 bug 和处理线上问题：Spec 和 Plan 写成十来行的问题单和修法（`templates/requirements-note.md`、`templates/plan-note.md`，先复现再写），由研发自己写并在同一会话里接着修；选极速即授权开工，写完后运行器用 `workflowctl approve-mode` 记下这条授权直接进入实施，不等用户批准（合入前仍要批准）；不做 QA；CR 第一轮两家都审，审出致命、严重问题修完后每轮只由一家复核修复的部分；不更新项目文档，建 PR 时写一条更新记录，交付报告写明文档没更新。极速模式下写完修法就直接开工，中间没有停顿点：用户说“先别开工”时，要在修法交稿之前用 `decide --action hold_before` 预约在 `implementation_approval` 或 `implement` 前暂停。等合入批准期间 PR 的检查失败时运行器会自动进修复循环，同一个提交只触发一次、整个 Run 最多五次，之后交给用户决定（日志 `ci_failed_left_to_user`）；用户已经回了批准邮件时不自动触发。初始选择写入 Run 并冻结（省略哪些阶段，以及模式的文档轻重、阶段归属、是否自动开工、审查轮次这几项设置），后续改 `workflow.yaml` 的模式配置不改变已有 Run；旧 Run 没有模式字段时按全流程走。所选模式省略的阶段属于启动路线，不记成用户逐阶段跳过；临时省略保留阶段由协调者核对依据并明确记账；涉及用户决定的关口仍须用户授权。各模式都保留 Spec、Plan（极速是问题单和修法）、研发单测自测、PR 交付与合入批准；除极速外都保留文档更新和实施批准。保留阶段的职责、质量及交稿要求不降级。需求里的其他歧义由写 Spec 的 worker 调查，确实要用户拍板的会走工作流的提问通道。
+### 交互启动确认
+
+启动前一次请用户确认三项：
+
+1. **角色**。说明当前会话是协调者，还是由当前会话作为发起者，把需求交给另一个协调会话。发起者把确认结果随开工说明交给协调者。
+2. **研发模式**。按需求范围和风险推荐一档，说明差异。发起者可以把各子需求的建议放在一起请用户确认。转交时记录用户指定的模式或用户确认的建议与原话，作为 `--development-mode-source`。
+3. **模型与思考等级**。按本次实际生效的 `workflow.yaml` 列出各阶段的执行程序、模型和思考等级。标明各家默认档位、RD 的自动选择、阶段覆盖和按需启用的审查角色。当前会话用实际设置，未指定思考等级时由对应 CLI 决定。
+
+收到发起者交来的开工说明先核对这三项，齐全且配置一致就直接启动，缺项或不一致交回发起者。已有 Run 的恢复和自动接活分别按各自流程。用户确认以后按下面四步启动。
+
+不开放自定义阶段组合。全流程 `full` 保留全部阶段；标准 `standard` 省略 Spec 独立审查、Plan 独立审查和文档独立复审；轻量 `light` 走的阶段和标准一样，用于小需求：这个需求自己的 Spec 和 Plan 用一页纸的模板（`templates/requirements-light.md`、`templates/plan-light.md`），调查由写的人自己做、不派子代理，但动手前读代码、查受影响的调用方和接口这些不省，项目文档该更新的照常更新；极速 `fast` 用于修 bug 和处理线上问题：Spec 和 Plan 写成十来行的问题单和修法（`templates/requirements-note.md`、`templates/plan-note.md`，先复现再写），由研发自己写并在同一会话里接着修；选极速即授权开工，写完后运行器用 `workflowctl approve-mode` 记下这条授权直接进入实施，不等用户批准（合入前仍要批准）；不做 QA；CR 第一轮两家都审，审出致命、严重问题修完后每轮只由一家复核修复的部分；不更新项目文档，建 PR 时写一条更新记录，交付报告写明文档没更新。极速模式下写完修法就直接开工，中间没有停顿点：用户说“先别开工”时，要在修法交稿之前用 `decide --action hold_before` 预约在 `implementation_approval` 或 `implement` 前暂停。等合入批准期间 PR 的检查失败时运行器会自动进修复循环，同一个提交只触发一次、整个 Run 最多五次，之后交给用户决定（日志 `ci_failed_left_to_user`）；用户已经回了批准邮件时不自动触发。初始选择写入 Run 并冻结（省略哪些阶段，以及模式的文档轻重、阶段归属、是否自动开工、审查轮次这几项设置），后续改 `workflow.yaml` 的模式配置不改变已有 Run；旧 Run 没有模式字段时按全流程走。所选模式省略的阶段属于启动路线，不记成用户逐阶段跳过；临时省略保留阶段由协调者核对依据并明确记账；涉及用户决定的关口仍须用户授权。各模式都保留 Spec、Plan（极速是问题单和修法）、研发单测自测、PR 交付与合入批准；除极速外都保留文档更新和实施批准。保留阶段的职责、质量及交稿要求不降级。需求里的其他歧义由写 Spec 的 worker 调查，确实要用户拍板的会走工作流的提问通道。
 
 1. 读最近的项目说明（AGENTS.md／CLAUDE.md），以及已安装 Orca 的当前指南：`skills get orchestration`、`skills get orca-cli`。Linux 上裸命令 `orca` 可能是别的工具；Orca 可执行文件不叫 `orca-ide` 时用 `ORCA_ADE_BIN` 指定。确认 Agent 登录状态、仓库状态和能实际运行的测试命令。
 2. 准备隔离工作树。从用户当前的 Orca 工作树新建时运行 `bun scripts/workflow-worktree.ts create --source 源工作树绝对路径 --name 小写名称 --run-dir DIR`，记下返回的新路径；结果不明时先检查，不要重跑。使用用户已有的工作树则跳过这步，后面也不传 `--managed-parent`。
@@ -99,12 +109,13 @@ Issue 自动化接活已有用户授权的模式预设：明确标为 Bug 的走
 
    - 对话协调者可省略 `--coordinator`，启动时从 Orca 核实当前对话身份；终端协调者仍须显式传自己的句柄。恢复同一 Run 沿用已保存身份；换到另一个对话先在新对话绑定 Run，再显式传新身份。后台运行器保留会话身份，不把对话当终端查询。
    - `--background` 创建独立进程，断开标准输入，将日志写入 `DIR/runner-starts/`；核对协调者、原 Run 锁和首轮收信后才返回启动成功。重复启动被拒绝。`status` 中 `runner` 判断进程是否活着，`runner_process` 保存启动及退出记录；意外退出仍需由绑定协调者恢复原 Run。
+   - 默认沿用技能附带的 `workflow.yaml`。单次 Run 要改角色模型，就复制这份配置，在副本中调整 `agents` 模型并确认本机 CLI 支持，启动时加 `--workflow FILE`。保留该文件供恢复时使用。
    - `--rd-agent` 定这个 Run 的 RD（研发、代码审查、QA、修复共用的那个会话）用哪家，整个 Run 只定一次、中途不改：修 bug、改界面、改交互的任务选 `codex`，其他选 `claude`，按整个需求判断，不按阶段拆。Issue 接活输出里有 `rd_agent` 时照用它和 `rd_agent_source`，不改选；没有时（无对应标签，或需求不是从 Issue 来）由你读完需求自己判断，`--rd-agent-source` 写一句理由（如“协调者判断：修复登录崩溃，属 bug”）。不传时记为 Claude。选中的那家没额度时仍按额度回退临时换另一家。
    - `--unit-command` 是可选的兼容参数，只把建议命令交给研发参考；`start`、`resume`、旧阶段接续、审查通过和合入等入口均不由运行器执行或补跑测试。研发按实际改动、调用方、依赖和接口契约选择受影响模块测试，保留原始输出与真实结果；缺证据交回研发补齐，不由脚本替代。
    - 运行器自己不发邮件，和用户的沟通全由你负责：它停下时在对话里告诉用户，同时运行输出里 `notify` 给出的命令排邮件（见下一节）。需要用户回答或批准的邮件和告警邮件都延后发送，默认 5 分钟，可用 `--mail-delay-minutes` 或 `~/.config/orca-feature-workflow/mail.json` 的 `delay_minutes` 调整；延后期间用户在对话里答了、或流程已恢复，邮件就不再发出。邮件标题带需求简称（有 Spec 后取 Spec 标题）。
    - 收件人未传时依次读 `ORCA_WORKFLOW_MAIL_TO`、`~/.config/orca-feature-workflow/mail.json` 的 `to`；都没有就只走对话。邮件由精简启动的无界面 Claude 用它自带的 Gmail 连接器收发（沿用已连好的 Gmail，不新增授权），只放行发信、回复、查会话、读邮件五个工具，只查信的轮次只放行读信工具；每条等回复的线程按已处理的邮件编号增量查信，有收件人的新邮件才读正文；Claude 被标成没额度时改由 Codex 用它的 Gmail 连接器收发（写操作只放行发信），不需要其他配置。
    - 只有用户明确授权开发测试时才加 `--authorization-text "用户授权的原话"`：实施批准会自动记为 `development_auto`，合入仍要用户决定。
-   - 每个工作阶段归哪个 Agent，按 `workflow.yaml` 的 `agents.<角色>.stages` 派发；每个角色只配一个 `provider` 和 `model`。PM 用 Claude Fable；RD 写 `provider: auto`（只有 RD 可以），按启动时的 `--rd-agent` 用 Claude Opus 或 Codex（`defaults.agent_fallback_models.codex`），没记录的旧 Run 按 Claude；DR 用 Codex Astra；Maintainer 用 Codex Sol；Research 用 Codex Sol；Expert（技术专家）用 Claude Fable，用不了时换它自己配的 Codex Astra。RD 同时负责实现、代码审查、真实环境测试和测试修复，复用同一会话；`workers.labels` 只管阶段标题里的 CR／QA 等显示身份。额度不足或 `--worker-agent` 强制换执行程序时，用 `defaults.agent_fallback_models` 的备用模型（角色自己写了 `fallback` 的用它自己的）。同一角色已留存的会话即使本机默认模型换了版本，也继续用原会话；新终端才用新版本。`--worker-agent claude|codex` 会让这个 Run 的所有阶段改用同一个 Agent，一般不用加。
+   - 每个工作阶段归哪个 Agent，按 `workflow.yaml` 的 `agents.<角色>.stages` 派发；每个角色只配一个 `provider` 和 `model`。RD 写 `provider: auto`（只有 RD 可以）时，按启动的 `--rd-agent` 选 Claude 或 Codex。Claude 走 RD 的角色配置，Codex 读 `defaults.agent_fallback_models.codex`。没记录的旧 Run 按 Claude。其余角色与条件性回退均读本 Run 的实际配置。RD 同时负责实现、代码审查、真实环境测试和测试修复，复用同一会话；`workers.labels` 只管阶段标题里的 CR／QA 等显示身份。额度不足或 `--worker-agent` 强制换执行程序时，用 `defaults.agent_fallback_models` 的备用模型（角色自己写了 `fallback` 的用它自己的）。同一角色已留存的会话即使本机默认模型换了版本，也继续用原会话；新终端才用新版本。`--worker-agent claude|codex` 会让这个 Run 的所有阶段改用同一个 Agent，一般不用加。
    - 审查人数和模型默认读 `workflow.yaml`，单次可覆盖，如 `--spec-review-agents 2 --spec-review-models 模型A,模型B`；`plan-review`、`test-acceptance`、`docs-review` 同理。
 
 运行器内部的实现细节（额度探测与额度锁、终端就绪重试、提醒重试与等待恢复、跳过执行的预检、`dispatch_bootstrap_unready` 的 `retry_bootstrap` 恢复、邮件转交结算、证据记账规则等）不在这里展开：遇到相关输出或疑问时读 `reference/runner-internals.md`。
